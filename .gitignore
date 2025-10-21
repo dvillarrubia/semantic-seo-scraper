@@ -1,0 +1,98 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+crawl4ai_env/
+venv/
+ENV/
+env/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Environment Variables - CRITICAL: NUNCA SUBIR CREDENCIALES
+.env
+.env.local
+.env.*.local
+*.env
+supabase-project/.env
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.hypothesis/
+
+# Docker volumes y datos persistentes
+supabase-project/volumes/
+supabase-project/db/data/
+supabase-project/storage/
+docker-compose.override.yml
+
+# Playwright browsers
+.playwright/
+ms-playwright/
+
+# Exports y datos temporales
+exports/
+*.csv
+*.json
+!requirements.txt
+!package.json
+nanobanana-output/
+migrations/
+
+# OS
+Thumbs.db
+.DS_Store
+Desktop.ini
+
+# Archivos temporales del proyecto
+nul
+test_export.csv
+chunks_productos_sample.txt
+
+# Archivos de configuración locales de Claude Code
+.claude/
+
+# Repositorio de Supabase (código fuente oficial - no necesario en el proyecto)
+supabase/

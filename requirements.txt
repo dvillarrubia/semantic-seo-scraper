@@ -1,0 +1,11 @@
+crawl4ai
+playwright>=1.47
+beautifulsoup4>=4.12
+tenacity>=8.2
+fastapi>=0.110
+uvicorn[standard]>=0.30
+slowapi>=0.1.9
+pydantic>=2.6
+numpy>=1.26
+sentence-transformers>=2.7.0
+psycopg2-binary>=2.9

@@ -1,0 +1,44 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    image: semantic-seo-crawler:latest
+    depends_on:
+      supabase-db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      # The code falls back to these automatically, but you can override here
+      # DB_HOST: supabase-db
+      # DB_PORT: 5432
+      # DB_NAME: postgres
+      # DB_USER: postgres
+      # DB_PASSWORD: <set-if-you-modify-default>
+      PYTHONIOENCODING: UTF-8
+      PYTHONUNBUFFERED: "1"
+
+  supabase-db:
+    image: postgres:15
+    container_name: supabase-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: S8kP9mN3vT2xQ7rW5jH4fL1aZ6cV0bN8yM3xR5pK9wT2sD7gF4hJ6lA1qE3uI8oY
+      POSTGRES_DB: postgres
+    ports:
+      - "54323:5432"  # host port matches local default used in code
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Optional: initialize schema automatically
+      # - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+volumes:
+  db-data:
+

@@ -1,0 +1,17 @@
+.git
+__pycache__
+.pytest_cache
+.venv
+*.pyc
+*.pyo
+*.pyd
+*.swp
+*.swm
+.DS_Store
+*.log
+supabase/
+crawl4ai_env/
+*.ipynb_checkpoints
+node_modules/
+dist/
+build/
