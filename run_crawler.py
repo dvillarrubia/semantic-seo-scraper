@@ -22,10 +22,83 @@ from datetime import datetime
 from pathlib import Path
 from crawling_pipeline import CrawlingPipeline
 from data_exporter import DataExporter
+import psycopg2
+from config import DatabaseConfig
+
+
+def get_or_create_project_and_source(project_slug: str, source_slug: str, source_type: str = 'other', verbose: bool = True):
+    """
+    Obtiene o crea un proyecto y source, retornando sus UUIDs
+
+    Args:
+        project_slug: Slug del proyecto
+        source_slug: Slug del source
+        source_type: Tipo de source (client, competitor, reddit, etc.)
+        verbose: Mostrar mensajes
+
+    Returns:
+        Tuple (project_id, source_id) o (None, None) si falla
+    """
+    try:
+        config = DatabaseConfig()
+        conn = psycopg2.connect(
+            host=config.db_host,
+            port=config.db_port,
+            database=config.db_name,
+            user=config.db_user,
+            password=config.db_password
+        )
+        cursor = conn.cursor()
+
+        # Obtener o crear proyecto
+        cursor.execute("SELECT get_or_create_project(%s, %s, %s)", (project_slug, project_slug, f"Proyecto: {project_slug}"))
+        project_id = cursor.fetchone()[0]
+
+        # Obtener o crear source
+        cursor.execute("SELECT get_or_create_source(%s, %s, %s, %s)", (project_id, source_slug, source_type, source_slug))
+        source_id = cursor.fetchone()[0]
+
+        conn.commit()
+        cursor.close()
+        conn.close()
+
+        if verbose:
+            print(f"✅ Proyecto: {project_slug} (ID: {project_id})")
+            print(f"✅ Source: {source_slug} (ID: {source_id})")
+
+        return str(project_id), str(source_id)
+
+    except Exception as e:
+        print(f"❌ Error obteniendo/creando proyecto y source: {e}")
+        import traceback
+        traceback.print_exc()
+        return None, None
 
 
 def handle_crawl_command(args):
     """Maneja el comando 'crawl'"""
+    # Obtener o crear proyecto y source si se especifican
+    project_id = None
+    source_id = None
+    verbose = not args.quiet
+
+    if args.project and args.source:
+        print(f"\n🔧 Configurando multi-proyecto...")
+        project_id, source_id = get_or_create_project_and_source(
+            project_slug=args.project,
+            source_slug=args.source,
+            source_type=args.source_type,
+            verbose=verbose
+        )
+
+        if not project_id or not source_id:
+            print("❌ No se pudo configurar el proyecto/source")
+            return 1
+
+    elif args.project or args.source:
+        print("❌ Error: Debes especificar tanto --project como --source juntos")
+        return 1
+
     # Crear función de filtro si se especifica
     url_filter = None
     if args.filter:
@@ -33,7 +106,6 @@ def handle_crawl_command(args):
         print(f"🔍 Filtro de URL activo: '{args.filter}'")
 
     # Inicializar pipeline con rate limiting configurado
-    verbose = not args.quiet
     pipeline = CrawlingPipeline(
         verbose=verbose,
         max_concurrent_requests=args.max_concurrent,
@@ -41,7 +113,9 @@ def handle_crawl_command(args):
         incremental=args.incremental,
         check_duplicates=args.check_duplicates,
         duplicate_threshold=args.duplicate_threshold,
-        stealth=args.stealth
+        stealth=args.stealth,
+        project_id=project_id,
+        source_id=source_id
     )
 
     if verbose:
@@ -206,8 +280,20 @@ def main():
         epilog="""
 Ejemplos de crawling:
 
-  # Crawl desde un dominio
+  # Crawl básico desde un dominio
   python run_crawler.py crawl --domain example.com --max-urls 10
+
+  # Crawl multi-proyecto: sitio del cliente
+  python run_crawler.py crawl --domain clientea.com --max-urls 100 \\
+      --project cliente-a-ecommerce --source cliente-principal --source-type client
+
+  # Crawl multi-proyecto: competidor
+  python run_crawler.py crawl --domain zara.com --max-urls 50 \\
+      --project cliente-a-ecommerce --source competidor-zara --source-type competitor
+
+  # Crawl multi-proyecto: Reddit
+  python run_crawler.py crawl --sitemap https://reddit.com/r/fashion.rss --max-urls 200 \\
+      --project cliente-a-ecommerce --source reddit-moda --source-type reddit
 
   # Crawl desde un sitemap
   python run_crawler.py crawl --sitemap https://example.com/sitemap.xml --max-urls 20
@@ -247,6 +333,15 @@ Ejemplos de crawling:
                              help='Umbral de similitud para considerar duplicado (default: 0.95)')
     crawl_parser.add_argument('--stealth', action='store_true',
                              help='Modo stealth: anti-detección con user-agent rotation y delays aleatorios')
+
+    # Argumentos para multi-proyecto
+    crawl_parser.add_argument('--project', '-p', type=str, default=None,
+                             help='Slug del proyecto (requerido junto con --source para multi-proyecto)')
+    crawl_parser.add_argument('--source', type=str, default=None,
+                             help='Slug del source (requerido junto con --project para multi-proyecto)')
+    crawl_parser.add_argument('--source-type', type=str, default='other',
+                             choices=['client', 'competitor', 'reddit', 'reviews', 'social', 'news', 'marketplace', 'forum', 'other'],
+                             help='Tipo de source (default: other)')
 
     # ========== SUBCOMANDO: export ==========
     export_parser = subparsers.add_parser(

@@ -253,7 +253,9 @@ class CrawlingPipeline:
                  incremental: bool = False,
                  check_duplicates: bool = False,
                  duplicate_threshold: float = 0.95,
-                 stealth: bool = False):
+                 stealth: bool = False,
+                 project_id: Optional[str] = None,
+                 source_id: Optional[str] = None):
         """
         Inicializa el pipeline
 
@@ -265,17 +267,23 @@ class CrawlingPipeline:
             check_duplicates: Si True, detecta y evita almacenar duplicados
             duplicate_threshold: Umbral de similitud para considerar duplicado
             stealth: Si True, activa modo stealth (anti-detección, user-agent rotation)
+            project_id: ID del proyecto (para multi-proyecto)
+            source_id: ID del source (para multi-proyecto)
         """
         self.verbose = verbose
         self.incremental = incremental
         self.check_duplicates = check_duplicates
         self.stealth = stealth
+        self.project_id = project_id
+        self.source_id = source_id
         self.scraper = WebScraper(verbose=False, stealth=stealth)
         self.embedder = EmbeddingGenerator()
         self.storage = DatabaseStorage(
             verbose=verbose,
             check_duplicates=check_duplicates,
-            duplicate_threshold=duplicate_threshold
+            duplicate_threshold=duplicate_threshold,
+            project_id=project_id,
+            source_id=source_id
         )
         self.sitemap_parser = SitemapParser(verbose=verbose)
 

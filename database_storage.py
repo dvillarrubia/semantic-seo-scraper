@@ -41,7 +41,9 @@ class DatabaseStorage:
                  verbose: bool = False,
                  enable_reranking: bool = False,
                  check_duplicates: bool = False,
-                 duplicate_threshold: float = 0.95):
+                 duplicate_threshold: float = 0.95,
+                 project_id: Optional[str] = None,
+                 source_id: Optional[str] = None):
         """
         Inicializa conexión a PostgreSQL
 
@@ -55,6 +57,8 @@ class DatabaseStorage:
             enable_reranking: Habilitar reranking con cross-encoder (opcional)
             check_duplicates: Habilitar detección de duplicados (opcional)
             duplicate_threshold: Umbral de similitud para considerar duplicado (default: 0.95)
+            project_id: ID del proyecto (para multi-proyecto)
+            source_id: ID del source (para multi-proyecto)
         """
         self.connection_params = {
             'host': host,
@@ -67,6 +71,8 @@ class DatabaseStorage:
         self.enable_reranking = enable_reranking
         self.check_duplicates = check_duplicates
         self.duplicate_threshold = duplicate_threshold
+        self.project_id = project_id
+        self.source_id = source_id
 
         # Inicializar reranker solo si está habilitado
         self._reranker = None
@@ -157,11 +163,11 @@ class DatabaseStorage:
             INSERT INTO pages (
                 url, title, meta_description, meta_keywords, h1,
                 canonical_url, og_title, og_description, content, status,
-                content_hash, last_crawled
+                content_hash, project_id, source_id, scraped_at
             ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()
             )
-            ON CONFLICT (url)
+            ON CONFLICT (url, source_id)
             DO UPDATE SET
                 title = EXCLUDED.title,
                 meta_description = EXCLUDED.meta_description,
@@ -172,7 +178,6 @@ class DatabaseStorage:
                 og_description = EXCLUDED.og_description,
                 content = EXCLUDED.content,
                 content_hash = EXCLUDED.content_hash,
-                last_crawled = NOW(),
                 updated_at = NOW()
             RETURNING id;
             """
@@ -188,7 +193,9 @@ class DatabaseStorage:
                 scraped_page.og_description,
                 scraped_page.content,
                 'active',
-                scraped_page.content_hash
+                scraped_page.content_hash,
+                self.project_id,
+                self.source_id
             ))
 
             page_id = cursor.fetchone()[0]
@@ -297,12 +304,19 @@ class DatabaseStorage:
             conn = self._get_connection()
             cursor = conn.cursor()
 
-            # Buscar la página en la base de datos
-            cursor.execute("""
-                SELECT id, content_hash, last_crawled
-                FROM pages
-                WHERE url = %s
-            """, (url,))
+            # Buscar la página en la base de datos (considerando source_id para multi-proyecto)
+            if self.source_id:
+                cursor.execute("""
+                    SELECT id, content_hash, scraped_at
+                    FROM pages
+                    WHERE url = %s AND source_id = %s
+                """, (url, self.source_id))
+            else:
+                cursor.execute("""
+                    SELECT id, content_hash, scraped_at
+                    FROM pages
+                    WHERE url = %s
+                """, (url,))
 
             result = cursor.fetchone()
             cursor.close()
@@ -453,7 +467,10 @@ class DatabaseStorage:
                             similarity_threshold: float = 0.5,
                             limit: int = 10,
                             use_reranking: Optional[bool] = None,
-                            rerank_candidates: int = 100) -> List[dict]:
+                            rerank_candidates: int = 100,
+                            filter_project_id: Optional[str] = None,
+                            filter_source_id: Optional[str] = None,
+                            filter_source_type: Optional[str] = None) -> List[dict]:
         """
         Busca páginas similares usando el centroid embedding
         Opcionalmente aplica reranking con cross-encoder para mayor precisión
@@ -469,6 +486,9 @@ class DatabaseStorage:
             limit: Número máximo de resultados finales
             use_reranking: Si usar reranking (default: self.enable_reranking)
             rerank_candidates: Número de candidatos para reranking (debe ser >= limit)
+            filter_project_id: Filtrar por proyecto específico (UUID)
+            filter_source_id: Filtrar por source específico (UUID)
+            filter_source_type: Filtrar por tipo de source (client, competitor, reddit, etc.)
 
         Returns:
             Lista de páginas similares con metadata ordenada por relevancia
@@ -505,14 +525,21 @@ class DatabaseStorage:
             if self.verbose and should_rerank:
                 print(f"🔍 Fase 1: Búsqueda vectorial (top {vector_limit} candidatos)...")
 
+            # Usar filtros de instance si no se proporcionan explícitamente
+            project_filter = filter_project_id or self.project_id
+            source_filter = filter_source_id or self.source_id
+
             search_sql = """
-            SELECT * FROM search_similar_pages(%s::vector, %s, %s)
+            SELECT * FROM search_similar_pages(%s::vector, %s, %s, %s, %s, %s)
             """
 
             cursor.execute(search_sql, (
                 query_embedding.tolist(),
                 similarity_threshold,
-                vector_limit
+                vector_limit,
+                project_filter,
+                source_filter,
+                filter_source_type
             ))
 
             columns = [desc[0] for desc in cursor.description]
@@ -585,7 +612,10 @@ class DatabaseStorage:
                              similarity_threshold: float = 0.5,
                              limit: int = 20,
                              use_reranking: Optional[bool] = None,
-                             rerank_candidates: int = 100) -> List[dict]:
+                             rerank_candidates: int = 100,
+                             filter_project_id: Optional[str] = None,
+                             filter_source_id: Optional[str] = None,
+                             filter_source_type: Optional[str] = None) -> List[dict]:
         """
         Busca chunks similares usando embeddings individuales
         Opcionalmente aplica reranking con cross-encoder para mayor precisión
@@ -601,6 +631,9 @@ class DatabaseStorage:
             limit: Número máximo de resultados finales
             use_reranking: Si usar reranking (default: self.enable_reranking)
             rerank_candidates: Número de candidatos para reranking (debe ser >= limit)
+            filter_project_id: Filtrar por proyecto específico (UUID)
+            filter_source_id: Filtrar por source específico (UUID)
+            filter_source_type: Filtrar por tipo de source (client, competitor, reddit, etc.)
 
         Returns:
             Lista de chunks similares con metadata ordenada por relevancia
@@ -635,14 +668,21 @@ class DatabaseStorage:
             if self.verbose and should_rerank:
                 print(f"🔍 Fase 1: Búsqueda vectorial de chunks (top {vector_limit} candidatos)...")
 
+            # Usar filtros de instance si no se proporcionan explícitamente
+            project_filter = filter_project_id or self.project_id
+            source_filter = filter_source_id or self.source_id
+
             search_sql = """
-            SELECT * FROM search_similar_chunks(%s::vector, %s, %s)
+            SELECT * FROM search_similar_chunks(%s::vector, %s, %s, %s, %s, %s)
             """
 
             cursor.execute(search_sql, (
                 query_embedding.tolist(),
                 similarity_threshold,
-                vector_limit
+                vector_limit,
+                project_filter,
+                source_filter,
+                filter_source_type
             ))
 
             columns = [desc[0] for desc in cursor.description]
